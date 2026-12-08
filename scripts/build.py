@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Render the profile's retro CRT monitor panels (Fallout-style termlink) as SVGs.
+"""Render the profile README as one continuous animated SVG (light + dark): a drifting red dot-grid
+and node web behind borderless sections, like the portfolio background.
 
 Text lives in the constants below; GitHub numbers are fetched live.
 Run locally:   GITHUB_TOKEN=$(gh auth token) python3 scripts/build.py
 In CI:         .github/workflows/update-profile.yml runs it daily.
+
+The previous terminal design is shelved in archive/terminal-crimson/.
 """
 
-import base64
 import json
-import math
 import os
-import re
 import urllib.request
 from datetime import datetime, timezone
 from html import escape
@@ -19,103 +19,66 @@ from pathlib import Path
 LOGIN = 'jusiann'
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'assets'
-FONT_B64 = base64.b64encode((OUT / 'fonts' / 'vt323-subset.woff2').read_bytes()).decode()
+PORTFOLIO = 'https://aidy-portfolio.vercel.app/'
 
-GREEN = '#7ddc9c'
-DIM = '#4a9a67'
-FAINT = '#173524'
-SCREEN = '#0c1c13'
-EDGE = '#040a06'
+W = 900
+GRID = 36
 
-WIDTH = 900
-BEZEL = 28
-CHIN = 80
-
-PERSONNEL = [
-    ('ROLE', 'SOFTWARE DEVELOPER · WEB, MOBILE & AI'),
-    ('EDUCATION', 'COMPUTER ENGINEERING · ISTANBUL RUMELI UNIV.'),
-    ('STATUS', 'FINAL YEAR · ISTANBUL, TÜRKİYE'),
-    ('STACK', 'REACT · REACT NATIVE · NODE.JS · POSTGRESQL'),
-    ('LEARNING', 'SWIFTUI (NATIVE IOS) · LANGGRAPH (AI AGENTS)'),
-]
-DIRECTIVE = '"THE MODEL READS NUMBERS, NEVER MAKES THEM."'
-
-LINKS = [('portfolio', 'PORTFOLIO'), ('linkedin', 'LINKEDIN'), ('mail', 'MAIL')]
-
-ICONS = {
-    'portfolio': [
-        '....###....',
-        '..##.#.##..',
-        '.#...#...#.',
-        '.#...#...#.',
-        '###########',
-        '#....#....#',
-        '###########',
-        '.#...#...#.',
-        '.#...#...#.',
-        '..##.#.##..',
-        '....###....',
-    ],
-    'linkedin': [
-        '###########',
-        '#.........#',
-        '#.##......#',
-        '#.........#',
-        '#.##.####.#',
-        '#.##.##.#.#',
-        '#.##.##.#.#',
-        '#.##.##.#.#',
-        '#.##.##.#.#',
-        '#.........#',
-        '###########',
-    ],
-    'mail': [
-        '.............',
-        '#############',
-        '##.........##',
-        '#.#.......#.#',
-        '#..#.....#..#',
-        '#...#...#...#',
-        '#....#.#....#',
-        '#.....#.....#',
-        '#...........#',
-        '#############',
-        '.............',
-    ],
+THEMES = {
+    'light': dict(card='#ffffff', bg='#f8fafc', border='#e2e8f0', text='#0f172a', muted='#64748b',
+                  red='#c42b2b', redsoft='#fdeaea', redtext='#a31f1f', grid='#0f172a', gridop='.055',
+                  empty='#e9edf2', chip='#f1f5f9'),
+    'dark': dict(card='#0f131b', bg='#0b0e14', border='#1f2733', text='#e6e9ef', muted='#8b97a8',
+                 red='#e5484d', redsoft='#2a1317', redtext='#ff8d90', grid='#e6e9ef', gridop='.05',
+                 empty='#1a212d', chip='#151b26'),
 }
 
+EYEBROW = 'SOFTWARE DEVELOPER  ·  WEB, MOBILE & AI'
+TAGLINES = [
+    'Final-year Computer Engineering student in Istanbul.',
+    'I ship full-stack products: web, mobile and AI agents.',
+]
 
-# Turkey outline (lon, lat), Natural Earth via johan/world.geo.json — public domain.
-TURKEY = [[[36.91,41.34],[38.35,40.95],[39.51,41.1],[40.37,41.01],[41.55,41.54],[42.62,41.58],[43.58,41.09],[43.75,40.74],[43.66,40.25],[44.4,40.01],[44.79,39.71],[44.11,39.43],[44.42,38.28],[44.23,37.97],[44.77,37.17],[44.29,37.0],[43.94,37.26],[42.78,37.39],[42.35,37.23],[41.21,37.07],[40.67,37.09],[39.52,36.72],[38.7,36.71],[38.17,36.9],[37.07,36.62],[36.74,36.82],[36.69,36.26],[36.42,36.04],[36.15,35.82],[35.78,36.27],[36.16,36.65],[35.55,36.57],[34.71,36.8],[34.03,36.22],[32.51,36.11],[31.7,36.64],[30.62,36.68],[30.39,36.26],[29.7,36.14],[28.73,36.68],[27.64,36.66],[27.05,37.65],[26.32,38.21],[26.8,38.99],[26.17,39.46],[27.28,40.42],[28.82,40.46],[29.24,41.22],[31.15,41.09],[32.35,41.74],[33.51,42.02],[35.17,42.04],[36.91,41.34]],[[27.19,40.69],[26.36,40.15],[26.04,40.62],[26.06,40.82],[26.29,40.94],[26.6,41.56],[26.12,41.83],[27.14,42.14],[28.0,42.01],[28.12,41.62],[28.99,41.3],[28.81,41.05],[27.62,41.0],[27.19,40.69]]]
-ISTANBUL = (28.98, 41.01)
+STACK = [
+    ('WEB', ['React', 'Next.js', 'Vite', 'Tailwind', 'TypeScript']),
+    ('MOBILE', ['React Native', 'Expo', 'SwiftUI']),
+    ('BACKEND', ['Node.js', 'Express', 'NestJS', 'PostgreSQL', 'Docker']),
+    ('AI', ['SBERT', 'pgvector']),
+]
+QUOTE = 'The model reads numbers, it never makes them.'
+
+PROJECTS = [
+    ('Kelebek Dental',
+     'B2B dental e-commerce: Next.js storefront and admin panel, Express + PostgreSQL API, iyzico 3D Secure payments.',
+     ['Next.js', 'TypeScript', 'PostgreSQL', 'Docker'], PORTFOLIO + 'projects'),
+    ('Mind Wallet',
+     'AI-powered financial decision and habit app. AI agents wrapped in a deterministic shell where code does the math.',
+     ['React Native', 'Node.js', 'PostgreSQL'], 'https://github.com/jusiann/mind-wallet-mobile'),
+    ('Resona',
+     'Focus and relaxation app: pick a mood on a 4-axis pad, get a layered audio session. Internship project at Peax.',
+     ['Expo', 'TypeScript', 'Supabase', 'RevenueCat'], PORTFOLIO + 'projects'),
+    ('EcoMatch',
+     'TEKNOFEST 2026 team project matching industrial waste with raw-material needs via SBERT + pgvector. I built the backend.',
+     ['NestJS', 'Prisma', 'PostgreSQL', 'pgvector'], PORTFOLIO + 'projects'),
+]
+
+EXPERIENCE = [
+    ('AUG \u2013 SEP 2026', 'Peax \u00b7 Maslaking', 'Software intern. Built Resona, a focus and relaxation app, end to end.'),
+    ('AUG \u2013 SEP 2025', 'Neferius.co', 'Software intern.'),
+]
+EDUCATION = [
+    ('2023 \u2013 PRESENT', 'Istanbul Rumeli University', 'B.Sc. Computer Engineering, final year.'),
+    ('2026', 'TEKNOFEST', 'Team VectorMatch, Zero Waste and Circular Economy category.'),
+]
+
+LINKS = [
+    ('portfolio', 'Portfolio', PORTFOLIO, True),
+    ('linkedin', 'LinkedIn', 'https://www.linkedin.com/in/adil-efe-023645294/', False),
+    ('mail', 'Mail', 'mailto:adilefe257@gmail.com', False),
+]
 
 
-def pixels(grid, x, y, px, fill=GREEN):
-    return ''.join(f'<rect x="{x + j * px:.1f}" y="{y + i * px:.1f}" width="{px - 1}" height="{px - 1}" fill="{fill}"/>'
-                   for i, row in enumerate(grid) for j, ch in enumerate(row) if ch == '#')
-
-
-def logo(n=31):
-    """The mark: an outlined triangle with a ring at its incenter, drawn pixel by pixel."""
-    h = (n - 1) * math.sqrt(3) / 2
-    top = (n - 1 - h) / 2
-    a, b, c = ((n - 1) / 2, top), (0, top + h), (n - 1, top + h)
-    cx, cy, rin = a[0], top + h * 2 / 3, h / 3
-
-    def dist(x, y, p, q):
-        d = ((q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0])) / math.hypot(q[0] - p[0], q[1] - p[1])
-        return d if (q[0] - p[0]) * (cy - p[1]) - (q[1] - p[1]) * (cx - p[0]) > 0 else -d
-
-    grid = []
-    for y in range(n):
-        row = ''
-        for x in range(n):
-            e = min(dist(x, y, a, b), dist(x, y, b, c), dist(x, y, c, a))
-            r = math.hypot(x - cx, y - cy)
-            row += '#' if (-0.5 <= e < 1.6) or (rin - 5.2 <= r <= rin - 3.4) else '.'
-        grid.append(row)
-    return grid
-
+# ---------------------------------------------------------------- GitHub data
 
 def graphql(query, variables, token):
     req = urllib.request.Request(
@@ -180,291 +143,205 @@ def fetch_stats(token):
     }
 
 
-class Monitor:
-    """One CRT monitor. Coordinates are relative to the glass; lines type out like a teletype."""
+# ---------------------------------------------------------------- SVG helpers
 
-    def __init__(self, inner_h, size=22, start=0.2):
-        self.iw = WIDTH - BEZEL * 2
-        self.ih = inner_h
-        self.h = BEZEL + inner_h + CHIN
-        self.size = size
-        self.cw = size * 0.4
-        self.t = start
-        self.items = []
+def wrap(text, limit):
+    lines, line = [], ''
+    for word in text.split():
+        if line and len(line) + 1 + len(word) > limit:
+            lines.append(line)
+            line = word
+        else:
+            line = f'{line} {word}'.strip()
+    if line:
+        lines.append(line)
+    return lines
 
-    def typed(self, content, chars, speed=0.014):
-        dur = max(chars * speed, 0.05)
-        self.items.append(
-            f'<g class="ty" style="animation-delay:{self.t:.2f}s;animation-duration:{dur:.2f}s;'
-            f'animation-timing-function:steps({max(chars, 1)})">{content}</g>')
-        self.t += dur + 0.04
 
-    def text(self, x, y, s, cls='t', center=False, size=None):
-        cw = (size or self.size) * 0.4
-        if center:
-            x = (self.iw - len(s) * cw) / 2
-        style = f' style="font-size:{size}px"' if size else ''
-        self.typed(f'<text x="{x:.1f}" y="{y}" class="{cls}"{style}>{escape(s)}</text>', len(s))
+def chip_w(label, size=13):
+    return round(len(label) * size * 0.58 + 26)
 
-    def inverse(self, x, y, s, pad=8):
-        w = len(s) * self.cw + pad * 2
-        self.typed(f'<rect x="{x:.1f}" y="{y - self.size * 0.8:.1f}" width="{w:.1f}" height="{self.size:.1f}" fill="{GREEN}"/>'
-                   f'<text x="{x + pad:.1f}" y="{y}" class="inv">{escape(s)}</text>', len(s) + 2)
 
-    def kv(self, x, y, key, value, width):
-        dots = f'{key} {"." * (width - len(key))} '
-        self.typed(f'<text x="{x}" y="{y}"><tspan class="d">{escape(dots)}</tspan>{escape(value)}</text>', len(dots) + len(value))
+ICONS = json.loads((Path(__file__).resolve().parent / 'icons.json').read_text())
+ICON_FOR = {
+    'React': 'react', 'Next.js': 'nextdotjs', 'Vite': 'vite', 'Tailwind': 'tailwindcss', 'TypeScript': 'typescript',
+    'React Native': 'react', 'Expo': 'expo', 'SwiftUI': 'swift', 'Node.js': 'nodedotjs', 'Express': 'express',
+    'NestJS': 'nestjs', 'PostgreSQL': 'postgresql', 'Docker': 'docker', 'LangGraph': 'langgraph',
+    'Gemini': 'googlegemini', 'SBERT': 'huggingface', 'pgvector': 'postgresql', 'Supabase': 'supabase',
+    'RevenueCat': 'revenuecat', 'Prisma': 'prisma', 'Mail': 'gmail', 'GitHub': 'github',
+}
 
-    def mark(self, caption, top=116, px=5):
-        """The triangle-ring logo on the right side of the screen, with a caption under it."""
-        x = self.iw - 70 - 31 * px
-        self.raw(f'<g class="ty" style="animation-delay:{self.t:.2f}s;animation-duration:.6s;animation-timing-function:steps(12)">'
-                 f'{pixels(logo(), x, top, px)}'
-                 f'<text x="{x + 31 * px / 2 - len(caption) / 2 * self.cw:.1f}" y="{top + 31 * px + 26}" class="d">{escape(caption)}</text></g>')
 
-    def pause(self, s):
-        self.t += s
+def icon(name, x, y, size, color):
+    """simple-icons glyph (24x24 viewBox) drawn at (x, y = top-left) in a single colour."""
+    if name == 'linkedin':
+        d = ('M5 1.5h14A3.5 3.5 0 0122.5 5v14a3.5 3.5 0 01-3.5 3.5H5A3.5 3.5 0 011.5 19V5A3.5 3.5 0 015 1.5z'
+             'M7.4 5.2a1.7 1.7 0 100 3.4 1.7 1.7 0 000-3.4zM5.9 10h3v8.2h-3zM10.8 10h2.8v1.2c.5-.9 1.5-1.4 2.7-1.4 2.4 0 3.5 1.5 3.5 4.1v4.3h-3v-3.8c0-1.1-.4-1.8-1.4-1.8-1 0-1.6.7-1.6 1.8v3.8h-3z')
+        return f'<path transform="translate({x} {y}) scale({size / 24:.3f})" d="{d}" fill="{color}" fill-rule="evenodd"/>'
+    if name == 'globe':
+        return (f'<g transform="translate({x} {y}) scale({size / 24:.3f})" fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round">'
+                f'<circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.500c3 3 3 16.500 0 19M12 2.500c-3 3-3 16.500 0 19"/></g>')
+    return f'<path transform="translate({x} {y}) scale({size / 24:.3f})" d="{ICONS[name]}" fill="{color}"/>'
 
-    def raw(self, svg):
-        self.items.append(svg)
 
-    def cursor(self, x, y):
-        self.raw(f'<rect x="{x:.1f}" y="{y - self.size * 0.72:.1f}" width="{self.cw:.1f}" height="{self.size * 0.8:.1f}" '
-                 f'fill="{GREEN}" class="cursor" style="animation-delay:{self.t:.2f}s"/>')
+def tech(x, y, labels, t, size=13, accent=False):
+    """Row of 'icon + label' items. No capsules. y is the text baseline-ish centre. Returns svg and end x."""
+    out, cx = [], x
+    color = t['red'] if accent else t['text']
+    for label in labels:
+        key = ICON_FOR.get(label)
+        w = 20 + 7 + round(len(label) * size * 0.56)
+        if key:
+            out.append(icon(key, cx, y - 9, 18, color))
+        out.append(f'<text x="{cx + 27}" y="{y + 5}" font-size="{size}" style="fill:{color}">{escape(label)}</text>')
+        cx += w + 22
+    return ''.join(out), cx
 
-    def chassis(self):
-        """Screws, brand plate, vents, knobs and power LED of the terminal housing."""
-        w, h = WIDTH, self.h
-        cy = BEZEL + self.ih + 13 + (CHIN - 13) / 2
-        parts = []
-        for x, y in [(15, 15), (w - 15, 15), (15, h - 15), (w - 15, h - 15)]:
-            parts.append(f'<circle cx="{x}" cy="{y}" r="5" fill="url(#stud)" stroke="#16170f"/>'
-                         f'<line x1="{x - 3}" y1="{y + 2}" x2="{x + 3}" y2="{y - 2}" stroke="#1d1e18" stroke-width="1.4"/>')
-        px = BEZEL + 14
-        parts.append(f'<rect x="{px}" y="{cy - 17}" width="196" height="34" rx="3" fill="#1c1d17" stroke="#6f7264" stroke-opacity=".45"/>'
-                     f'<text x="{px + 12}" y="{cy - 1}" class="brand">JUSIANN</text>'
-                     f'<text x="{px + 12}" y="{cy + 12}" class="model">TERMLINK · MODEL JT-01</text>')
-        for i in range(18):
-            parts.append(f'<rect x="{w / 2 - 18 * 5 + i * 10 + 1}" y="{cy - 12}" width="4" height="24" rx="2" fill="#15160f" stroke="#000" stroke-opacity=".4"/>')
-        for i, kx in enumerate([w - BEZEL - 140, w - BEZEL - 100]):
-            ang = [-50, 35][i]
-            ex, ey = 9 * math.sin(math.radians(ang)), -9 * math.cos(math.radians(ang))
-            parts.append(f'<circle cx="{kx}" cy="{cy}" r="13" fill="url(#knob)" stroke="#0f100c"/>'
-                         f'<line x1="{kx}" y1="{cy}" x2="{kx + ex:.1f}" y2="{cy + ey:.1f}" stroke="#a4a795" stroke-width="2" stroke-linecap="round"/>')
-        lx = w - BEZEL - 52
-        parts.append(f'<circle cx="{lx}" cy="{cy - 5}" r="7" fill="{GREEN}" opacity=".3" filter="url(#soft)"/>'
-                     f'<circle cx="{lx}" cy="{cy - 5}" r="3.5" fill="{GREEN}" stroke="#0f100c"/>'
-                     f'<text x="{lx - 8}" y="{cy + 15}" class="model" style="font-size:11px">PWR</text>')
-        return ''.join(parts)
 
-    def render(self, label):
-        w, h, b, iw, ih = WIDTH, self.h, BEZEL, self.iw, self.ih
-        return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{escape(label)}">
-<defs>
-<style>
-  @font-face {{ font-family: 'VT'; src: url(data:font/woff2;base64,{FONT_B64}) format('woff2'); }}
-  text {{ font-family: 'VT', ui-monospace, Menlo, monospace; font-size: {self.size}px; fill: {GREEN}; white-space: pre; }}
-  .d {{ fill: {DIM}; }}
-  .inv {{ fill: {SCREEN}; }}
-  .brand {{ font-size: 17px; fill: #9a9d8b; letter-spacing: 5px; }}
-  .model {{ font-size: 12px; fill: #6f7264; letter-spacing: 2px; }}
-  .sweep {{ transform-origin: var(--o); animation: spin 4s linear infinite; }}
-  .ping {{ transform-box: fill-box; transform-origin: center; animation: ping 2s ease-out infinite; }}
-  .blink {{ animation: blink 1.2s step-end infinite; }}
-  .needle {{ transform-origin: var(--o); animation: swing 1.6s cubic-bezier(.3,1.4,.5,1) both; }}
-  @keyframes spin {{ to {{ transform: rotate(360deg); }} }}
-  @keyframes ping {{ 0% {{ transform: scale(.4); opacity: .9; }} 100% {{ transform: scale(2.6); opacity: 0; }} }}
-  @keyframes swing {{ from {{ transform: rotate(var(--from)); }} to {{ transform: rotate(0deg); }} }}
-  .screen {{ animation: flicker 6s infinite; }}
-  .ty {{ animation-name: type; animation-fill-mode: both; }}
-  .cursor {{ opacity: 0; animation: blink 1s step-end infinite; }}
-  @keyframes type {{ from {{ clip-path: inset(-12px 100% -12px -4px); -webkit-clip-path: inset(-12px 100% -12px -4px); }} to {{ clip-path: inset(-12px -12px -12px -4px); -webkit-clip-path: inset(-12px -12px -12px -4px); }} }}
-  @keyframes flicker {{ 0%, 100% {{ opacity: 1; }} 48% {{ opacity: .97; }} }}
-  @keyframes blink {{ 0% {{ opacity: 1; }} 50% {{ opacity: 0; }} }}
-  @media (prefers-reduced-motion: reduce) {{ .screen, .cursor, .ty, .sweep, .ping, .needle, .blink {{ animation: none; }} .cursor {{ opacity: 1; }} }}
-</style>
-<linearGradient id="metal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f5248"/><stop offset=".45" stop-color="#3a3c34"/><stop offset="1" stop-color="#26271f"/></linearGradient>
-<linearGradient id="recess" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0d0e0a"/><stop offset="1" stop-color="#6a6d5f"/></linearGradient>
-<radialGradient id="stud" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#9a9d8b"/><stop offset="1" stop-color="#2f3029"/></radialGradient>
-<radialGradient id="knob" cx="40%" cy="30%" r="80%"><stop offset="0" stop-color="#6f7264"/><stop offset=".7" stop-color="#2c2d26"/><stop offset="1" stop-color="#1a1b16"/></radialGradient>
-<filter id="blur8"><feGaussianBlur stdDeviation="8"/></filter>
-<radialGradient id="bg" cx="50%" cy="50%" r="75%"><stop offset="0" stop-color="{SCREEN}"/><stop offset="1" stop-color="{EDGE}"/></radialGradient>
-<radialGradient id="vig" cx="50%" cy="50%" r="70%"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".7"/></radialGradient>
-<linearGradient id="roll" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{GREEN}" stop-opacity="0"/><stop offset=".5" stop-color="{GREEN}" stop-opacity=".035"/><stop offset="1" stop-color="{GREEN}" stop-opacity="0"/></linearGradient>
-<linearGradient id="glare" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".05"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/></linearGradient>
-<pattern id="scan" width="3" height="3" patternUnits="userSpaceOnUse"><rect width="3" height="1.2" fill="#000" opacity=".22"/></pattern>
-<filter id="glow" x="-5%" y="-10%" width="110%" height="120%"><feGaussianBlur stdDeviation="0.9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-<filter id="soft"><feGaussianBlur stdDeviation="3"/></filter>
-<filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter>
-<clipPath id="glass"><rect x="{b}" y="{b}" width="{iw}" height="{ih}" rx="26"/></clipPath>
+def arrow(x, y, color, s=10):
+    """Up-right arrow drawn as a path so it never depends on a font glyph."""
+    return (f'<path d="M{x} {y + s}L{x + s} {y}M{x + 2} {y}H{x + s}V{y + s - 2}" fill="none" stroke="{color}" '
+            f'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>')
+
+
+FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif"
+MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+
+
+def style(t):
+    return f"""<style>
+  text {{ font-family: {FONT}; fill: {t['text']}; }}
+  .m {{ font-family: {MONO}; }}
+  .mu {{ fill: {t['muted']}; }}
+  .in {{ animation: up .8s cubic-bezier(.2,.7,.2,1) both; }}
+  .pulse {{ transform-box: fill-box; transform-origin: center; animation: ping 3s ease-out infinite; }}
+  @keyframes up {{ from {{ opacity: 0; transform: translateY(8px); }} }}
+  @keyframes ping {{ 0% {{ transform: scale(.5); opacity: .7; }} 100% {{ transform: scale(3.2); opacity: 0; }} }}
+  @media (prefers-reduced-motion: reduce) {{ .in, .pulse {{ animation: none; }} }}
+</style>"""
+
+
+def smooth(attr, start, delta, dur):
+    return (f'<animate attributeName="{attr}" values="{start:.1f};{start + delta:.1f};{start:.1f}" dur="{dur}s" '
+            f'repeatCount="indefinite" calcMode="spline" keyTimes="0;.5;1" keySplines=".45 0 .55 1;.45 0 .55 1"/>')
+
+
+def background(t, h, seed=11):
+    """Whole-page backdrop like the portfolio's crimson web: drifting glowing nodes joined by threads.
+    No grid. Transparent, edges feathered."""
+    def rnd():
+        nonlocal seed
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        return seed / 2147483648
+
+    reach = 230
+    nodes = []
+    for _ in range(int(W * h / 30000)):
+        nodes.append(dict(x=rnd() * W, y=rnd() * h, dx=(rnd() - .5) * 90, dy=(rnd() - .5) * 90,
+                          dur=round(14 + rnd() * 12, 1), r=2 + rnd() * 2))
+    lines, used = [], [0] * len(nodes)
+    for i, a in enumerate(nodes):
+        for j in range(i + 1, len(nodes)):
+            b = nodes[j]
+            d = ((a['x'] - b['x']) ** 2 + (a['y'] - b['y']) ** 2) ** .5
+            if d < reach and used[i] < 4 and used[j] < 4:
+                used[i] += 1
+                used[j] += 1
+                lines.append((a, b, d))
+    thread = ''.join(
+        f'<line x1="{a["x"]:.1f}" y1="{a["y"]:.1f}" x2="{b["x"]:.1f}" y2="{b["y"]:.1f}" stroke="{t["red"]}" '
+        f'stroke-opacity="{.55 * (1 - d / reach):.2f}" stroke-width="1.3">'
+        f'{smooth("x1", a["x"], a["dx"], a["dur"])}{smooth("y1", a["y"], a["dy"], a["dur"])}'
+        f'{smooth("x2", b["x"], b["dx"], b["dur"])}{smooth("y2", b["y"], b["dy"], b["dur"])}</line>'
+        for a, b, d in lines)
+    glow = ''.join(
+        f'<circle cx="{n["x"]:.1f}" cy="{n["y"]:.1f}" r="{n["r"] * 3.2:.1f}" fill="{t["red"]}" opacity=".16" filter="url(#soft)">'
+        f'{smooth("cx", n["x"], n["dx"], n["dur"])}{smooth("cy", n["y"], n["dy"], n["dur"])}</circle>' for n in nodes)
+    dots = ''.join(
+        f'<circle cx="{n["x"]:.1f}" cy="{n["y"]:.1f}" r="{n["r"]:.1f}" fill="{t["red"]}" opacity=".85">'
+        f'{smooth("cx", n["x"], n["dx"], n["dur"])}{smooth("cy", n["y"], n["dy"], n["dur"])}</circle>' for n in nodes)
+    pulses = ''.join(
+        f'<circle class="pulse" cx="{n["x"]:.1f}" cy="{n["y"]:.1f}" r="4" fill="{t["red"]}" style="animation-delay:{i * 1.1:.1f}s">'
+        f'{smooth("cx", n["x"], n["dx"], n["dur"])}{smooth("cy", n["y"], n["dy"], n["dur"])}</circle>'
+        for i, n in enumerate(nodes[::6]))
+    return f"""<defs>
+<filter id="soft" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="4"/></filter>
+<filter id="feather" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="26"/></filter>
+<mask id="fade"><rect x="46" y="40" width="{W - 92}" height="{h - 80}" rx="30" fill="#fff" filter="url(#feather)"/></mask>
 </defs>
-<rect width="{w}" height="{h}" rx="14" fill="url(#metal)"/>
-<rect x="1.5" y="1.5" width="{w - 3}" height="{h - 3}" rx="13" fill="none" stroke="#777a6a" stroke-opacity=".5"/>
-<rect x="5" y="5" width="{w - 10}" height="{h - 10}" rx="10" fill="none" stroke="#000" stroke-opacity=".3"/>
-<rect x="{b - 13}" y="{b - 13}" width="{iw + 26}" height="{ih + 26}" rx="38" fill="#1f201a"/>
-<rect x="{b - 13}" y="{b - 13}" width="{iw + 26}" height="{ih + 26}" rx="38" fill="none" stroke="url(#recess)" stroke-width="2"/>
-<rect x="{b - 5}" y="{b - 5}" width="{iw + 10}" height="{ih + 10}" rx="31" fill="#060705"/>
-{self.chassis()}
-<g clip-path="url(#glass)">
-<rect x="{b}" y="{b}" width="{iw}" height="{ih}" fill="url(#bg)"/>
-<g transform="translate({b} {b})"><g class="screen" filter="url(#glow)">
-{chr(10).join(self.items)}
-</g></g>
-<rect x="{b}" y="-90" width="{iw}" height="90" fill="url(#roll)"><animate attributeName="y" from="-90" to="{h}" dur="8s" repeatCount="indefinite"/></rect>
-<rect x="{b}" y="{b}" width="{iw}" height="{ih}" fill="url(#scan)"/>
-<rect x="{b}" y="{b}" width="{iw}" height="{ih}" filter="url(#grain)" opacity=".05"/>
-<rect x="{b}" y="{b}" width="{iw}" height="{ih}" fill="url(#vig)"/>
-<rect x="{b}" y="{b}" width="{iw}" height="{ih}" fill="url(#glare)"/>
-<ellipse cx="{b + iw * .3:.0f}" cy="{b + 6}" rx="{iw * .38:.0f}" ry="{ih * .2:.0f}" fill="#fff" opacity=".025"/>
-<rect x="{b}" y="{b}" width="{iw}" height="{ih}" rx="26" fill="none" stroke="#000" stroke-width="26" opacity=".6" filter="url(#blur8)"/>
-</g>
-</svg>
-'''
+<g mask="url(#fade)">{thread}{glow}{dots}{pulses}</g>"""
 
 
-def boot():
-    m = Monitor(330, start=0.2)
-    m.text(0, 46, 'JUSIANN INDUSTRIES UNIFIED OPERATING SYSTEM', center=True)
-    m.text(0, 72, 'COPYRIGHT 2024-2026 JUSIANN INDUSTRIES', cls='d', center=True)
-    m.text(0, 98, '-SERVER 1-', cls='d', center=True)
-    m.pause(0.2)
-    m.text(30, 144, '>SET TERMINAL/INQUIRE', cls='d')
-    m.text(30, 170, '>LOGON ADIL_EFE')
-    m.text(30, 196, 'PASSWORD: ********', cls='d')
-    m.pause(0.2)
-    m.text(30, 222, 'ACCESS GRANTED.')
-    m.pause(0.2)
-    m.text(30, 276, 'WELCOME TO THE VAULT OF ADIL EFE', size=34)
-    m.mark('VAULT 01')
-    subtitle = 'SOFTWARE DEVELOPER // WEB, MOBILE & AI'
-    m.text(30, 306, subtitle, cls='d')
-    m.cursor(30 + (len(subtitle) + 1) * m.cw, 306)
-    return m.render('JUSIANN INDUSTRIES UNIFIED OPERATING SYSTEM. Logon Adil_Efe. Access granted. '
-                    'Welcome to the vault of Adil Efe, software developer: web, mobile & AI.')
+def label(y, text, t, delay=0):
+    return (f'<g class="in" style="animation-delay:{delay}s"><rect x="56" y="{y - 9}" width="18" height="2" fill="{t["red"]}"/>'
+            f'<text class="m" x="84" y="{y - 4}" font-size="12" font-weight="700" letter-spacing="2" style="fill:{t["red"]}">{escape(text)}</text></g>')
 
 
-def personnel():
-    m = Monitor(290)
-    m.text(30, 44, '>RUN PERSONNEL/ADIL_EFE.F', cls='d')
-    m.inverse(30, 84, 'ADIL EFE')
-    y = 124
-    for key, value in PERSONNEL:
-        m.kv(30, y, key, value, width=10)
-        y += 28
-    m.mark('ID #0001', top=36)
-    m.text(30, y + 14, f'>DIRECTIVE: {DIRECTIVE}')
-    m.cursor(30 + (len(DIRECTIVE) + 13) * m.cw, y + 14)
-    return m.render('Personnel file — Adil Efe. ' + '; '.join(f'{k.lower()}: {v}' for k, v in PERSONNEL)
-                    + '. Directive: the model reads numbers, never makes them.')
+def hero_section(t):
+    out = [label(76, EYEBROW, t),
+           f'<g class="in" style="animation-delay:.1s"><text x="54" y="170" font-size="76" font-weight="800" letter-spacing="-2.5">Adil <tspan style="fill:{t["red"]}">Efe</tspan></text></g>']
+    for i, line in enumerate(TAGLINES):
+        out.append(f'<g class="in" style="animation-delay:{.2 + i * .1}s"><text class="mu" x="56" y="{214 + i * 28}" font-size="18">{escape(line)}</text></g>')
+    out.append('<g class="in" style="animation-delay:.45s"><text class="m mu" x="56" y="292" font-size="13">Istanbul, Türkiye  ·  UTC+3</text></g>')
+    return '\n'.join(out), 320
 
 
-def status(stats):
-    m = Monitor(410)
-    m.text(30, 44, '>RUN STAT/GITHUB.EXE', cls='d')
-    rows = [('REPOSITORIES', stats['repos']), ('COMMITS', stats['commits']), ('CONTRIB./YR', stats['contributions']),
-            ('STARS', stats['stars']), ('FOLLOWERS', stats['followers'])]
-    y = 88
-    for key, value in rows:
-        m.kv(30, y, key, f'{value:,}', width=13)
-        y += 28
-
-    total = sum(size for _, size in stats['languages']) or 1
-    lx = 410
-    segs, seg_w, gap = 18, 10, 3
-    y = 88
-    for name, size in stats['languages'][:5]:
-        pct = size / total * 100
-        filled = max(1, round(pct / 100 * segs))
-        bx = lx + 12 * m.cw
-        bars = ''.join(f'<rect x="{bx + i * (seg_w + gap)}" y="{y - 14}" width="{seg_w}" height="14" fill="{GREEN if i < filled else FAINT}"/>'
-                       for i in range(segs))
-        pct_x = bx + segs * (seg_w + gap) + 8
-        m.typed(f'<text x="{lx}" y="{y}">{escape(name.upper())}</text>{bars}<text x="{pct_x}" y="{y}" class="d">{pct:.0f}%</text>',
-                int((pct_x - lx) / m.cw) + 4, speed=0.008)
-        y += 28
-
-    weeks = stats['calendar'][-53:]
-    shades = [FAINT, '#24593a', DIM, GREEN]
-    cell, gap = 11, 3
-    hx = (m.iw - len(weeks) * (cell + gap) + gap) / 2
-    hy = 268
-    m.text(30, hy - 22, f'>ACTIVITY.LOG  {stats["contributions"]:,} CONTRIBUTIONS / LAST 12 MONTHS', cls='d')
-    for wi, week in enumerate(weeks):
-        col = ''.join(
-            f'<rect x="{hx + wi * (cell + gap):.1f}" y="{hy + di * (cell + gap)}" width="{cell}" height="{cell}" '
-            f'fill="{shades[0 if c == 0 else 1 if c <= 2 else 2 if c <= 5 else 3]}"/>'
-            for di, c in enumerate(week))
-        m.typed(col, 1, speed=0.02)
-    return m.render(f"GitHub stats: {stats['repos']} public repositories, {stats['commits']} commits, "
-                    f"{stats['contributions']} contributions in the last year, {stats['stars']} stars, {stats['followers']} followers. "
-                    'Languages: ' + ', '.join(n for n, _ in stats['languages'][:5]) + '.')
+def stack_section(t):
+    out = [label(40, 'STACK', t)]
+    y = 66
+    for row, (name, items) in enumerate(STACK):
+        svg, _ = tech(150, y + 15, items, t)
+        out.append(f'<g class="in" style="animation-delay:{.1 + row * .08}s"><text class="m mu" x="56" y="{y + 20}" font-size="12" letter-spacing="1.5">{name}</text>{svg}</g>')
+        y += 44
+    y += 22
+    out.append(f'<g class="in" style="animation-delay:.55s"><rect x="56" y="{y - 14}" width="3" height="22" rx="1.5" fill="{t["red"]}"/>'
+               f'<text class="mu" x="70" y="{y + 2}" font-size="15" font-style="italic">“{escape(QUOTE)}”</text></g>')
+    return '\n'.join(out), y + 40
 
 
-def inside(lon, lat, ring):
-    hit = False
-    for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
-        if (y1 > lat) != (y2 > lat) and lon < (x2 - x1) * (lat - y1) / (y2 - y1) + x1:
-            hit = not hit
-    return hit
+def journey_section(t):
+    out = [label(40, 'EXPERIENCE', t),
+           f'<g class="in"><rect x="480" y="31" width="18" height="2" fill="{t["red"]}"/>'
+           f'<text class="m" x="508" y="36" font-size="12" font-weight="700" letter-spacing="2" style="fill:{t["red"]}">EDUCATION</text></g>']
+    for col, entries in enumerate((EXPERIENCE, EDUCATION)):
+        x0 = 56 + col * 424
+        y = 74
+        out.append(f'<rect x="{x0 + 3.25}" y="{y + 4}" width="1.5" height="{(len(entries) - 1) * 100}" fill="{t["border"]}"/>')
+        for i, (date, title, desc) in enumerate(entries):
+            out.append(f'<g class="in" style="animation-delay:{.1 + i * .1}s"><circle cx="{x0 + 4}" cy="{y + 4}" r="4.5" fill="{t["red"]}"/>'
+                       f'<text class="m mu" x="{x0 + 24}" y="{y + 8}" font-size="11" letter-spacing="1.4">{date}</text>'
+                       f'<text x="{x0 + 24}" y="{y + 32}" font-size="18" font-weight="700">{escape(title)}</text>')
+            for k, line in enumerate(wrap(desc, 46)[:2]):
+                out.append(f'<text class="mu" x="{x0 + 24}" y="{y + 54 + k * 19}" font-size="14">{escape(line)}</text>')
+            out.append('</g>')
+            y += 100
+    return '\n'.join(out), 74 + 100 * 2
 
 
-def radar():
-    """Dot-matrix map of Turkey with a blinking Istanbul marker, plus a mini radar."""
-    m = Monitor(360)
-    m.text(30, 44, '>RUN LOCATE/OPERATOR.EXE', cls='d')
-    lon0, lon1, lat0, lat1 = 25.5, 45.0, 35.7, 42.3
-    k = math.cos(math.radians(39))
-    step = 7
-    ox, oy = 34, 84
-    cols = 74
-    scale = cols * step / ((lon1 - lon0) * k)
-    rows = int((lat1 - lat0) * scale / step) + 1
-    grid = [[any(inside(lon0 + (c + .5) * step / scale / k, lat1 - (r + .5) * step / scale, ring) for ring in TURKEY)
-             for c in range(cols)] for r in range(rows)]
-    dots = []
-    for r, row in enumerate(grid):
-        for c, on in enumerate(row):
-            if not on:
-                dots.append(f'<rect x="{ox + c * step + 3}" y="{oy + r * step + 3}" width="1.5" height="1.5" fill="{DIM}" opacity=".35"/>')
+def projects_section(t):
+    out = [label(40, 'FEATURED WORK', t)]
+    for i, (title, desc, tags, _) in enumerate(PROJECTS):
+        ox, oy = 56 + (i % 2) * 424, 70 + (i // 2) * 196
+        d = i * .08
+        out.append(f'<g class="in" style="animation-delay:{d}s"><rect x="{ox}" y="{oy}" width="3" height="158" rx="1.5" fill="{t["red"]}"/>'
+                   f'<text class="m" x="{ox + 20}" y="{oy + 14}" font-size="12" font-weight="700" letter-spacing="2" style="fill:{t["red"]}">0{i + 1}</text>'
+                   f'<text x="{ox + 20}" y="{oy + 48}" font-size="26" font-weight="800" letter-spacing="-.6">{escape(title)}</text></g>')
+        for k, line in enumerate(wrap(desc, 50)[:3]):
+            out.append(f'<g class="in" style="animation-delay:{d + .1}s"><text class="mu" x="{ox + 20}" y="{oy + 78 + k * 21}" font-size="14">{escape(line)}</text></g>')
+        row, cx, seen = [], ox + 20, set()
+        for tag in tags:
+            key = ICON_FOR.get(tag)
+            if not key or key in seen:
                 continue
-            edge = any(not (0 <= r + dr < rows and 0 <= c + dc < cols and grid[r + dr][c + dc])
-                       for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)))
-            dots.append(f'<rect x="{ox + c * step}" y="{oy + r * step}" width="{step - 2}" height="{step - 2}" '
-                        f'fill="{GREEN if edge else DIM}" opacity="{1 if edge else .55}"/>')
-    ix = ox + (ISTANBUL[0] - lon0) * k * scale
-    iy = oy + (lat1 - ISTANBUL[1]) * scale
-    m.typed(''.join(dots), 40, speed=0.02)
-    m.raw(f'<circle cx="{ix:.1f}" cy="{iy:.1f}" r="7" fill="none" stroke="{GREEN}" stroke-width="2" class="ping"/>'
-          f'<circle cx="{ix:.1f}" cy="{iy:.1f}" r="5" fill="{GREEN}" class="blink"/>'
-          f'<line x1="{ix:.1f}" y1="{iy:.1f}" x2="{ix + 36:.1f}" y2="{iy - 30:.1f}" stroke="{GREEN}"/>'
-          f'<text x="{ix + 40:.1f}" y="{iy - 32:.1f}" style="font-size:18px">ISTANBUL</text>')
-
-    x = ox + cols * step + 36
-    y = 196
-    for key, value in [('OPERATOR', 'ADIL EFE'), ('LOCATION', 'ISTANBUL, TR'), ('COORDS', '41.01°N 28.98°E'), ('TIMEZONE', 'UTC+3 (TRT)')]:
-        m.kv(x, y, key, value, width=8)
-        y += 30
-
-    cx, cy, r = x + 110, 112, 50
-    o = f'{cx}px {cy}px'
-    rings = ''.join(f'<circle cx="{cx}" cy="{cy}" r="{r * j / 2:.1f}" fill="none" stroke="{DIM}" stroke-opacity=".7"/>' for j in (1, 2))
-    wedge = (f'<path d="M{cx} {cy} L{cx + r} {cy} A{r} {r} 0 0 0 {cx + r * math.cos(math.radians(-45)):.1f} {cy + r * math.sin(math.radians(-45)):.1f} Z" '
-             f'fill="url(#sweep)"/><line x1="{cx}" y1="{cy}" x2="{cx + r}" y2="{cy}" stroke="{GREEN}" stroke-width="1.5"/>')
-    m.raw(f'<defs><linearGradient id="sweep" x1="1" y1="1" x2=".7" y2="0"><stop offset="0" stop-color="{GREEN}" stop-opacity=".5"/>'
-          f'<stop offset="1" stop-color="{GREEN}" stop-opacity="0"/></linearGradient></defs>'
-          f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{FAINT}" fill-opacity=".5" stroke="{GREEN}" stroke-opacity=".6"/>{rings}'
-          f'<line x1="{cx - r}" y1="{cy}" x2="{cx + r}" y2="{cy}" stroke="{DIM}" stroke-opacity=".5"/>'
-          f'<line x1="{cx}" y1="{cy - r}" x2="{cx}" y2="{cy + r}" stroke="{DIM}" stroke-opacity=".5"/>'
-          f'<g class="sweep" style="--o:{o}">{wedge}</g>'
-          f'<circle cx="{cx}" cy="{cy}" r="3.5" fill="{GREEN}" class="blink"/>')
-    m.text(30, 340, 'SIGNAL LOCKED. 1 OPERATOR FOUND.')
-    m.cursor(30 + 33 * m.cw, 340)
-    return m.render('Locate operator: map of Türkiye with Istanbul marked. Adil Efe, Istanbul (41.01°N 28.98°E), UTC+3.')
+            seen.add(key)
+            row.append(icon(key, cx, oy + 134, 22, t['muted']))
+            cx += 36
+        out.append(f'<g class="in" style="animation-delay:{d + .2}s">{"".join(row)}</g>')
+    return '\n'.join(out), 70 + 196 * 2 + 10
 
 
 def streaks(calendar):
     days = [c for week in calendar for c in week]
-    last_year = days[-365:]
     tail = days[:-1] if days and days[-1] == 0 else days
     current = 0
     for c in reversed(tail):
@@ -475,68 +352,78 @@ def streaks(calendar):
     for c in days:
         run = run + 1 if c else 0
         longest = max(longest, run)
-    return current, longest, sum(1 for c in last_year if c)
+    return current, longest
 
 
-def gauges(stats):
-    m = Monitor(300)
-    m.text(30, 44, '>RUN DIAGNOSTICS/ACTIVITY.EXE', cls='d')
-    current, longest, active = streaks(stats['calendar'])
-    nice = lambda v: next(n for n in (7, 14, 30, 60, 90, 180, 365, 10 ** 6) if n >= v)
-    dials = [('CURRENT STREAK', current, nice(max(current, longest)), 'DAYS'),
-             ('LONGEST STREAK', longest, nice(longest), 'DAYS'),
-             ('ACTIVE DAYS / YR', active, 365, 'DAYS')]
-    third = m.iw / 3
-    r, cy = 78, 160
-    for i, (label, value, top, unit) in enumerate(dials):
-        cx = third * i + third / 2
-        arc = []
-        for k in range(11):
-            a = math.radians(-210 + k * 24)
-            inner = r - (12 if k % 5 == 0 else 7)
-            arc.append(f'<line x1="{cx + inner * math.cos(a):.1f}" y1="{cy + inner * math.sin(a):.1f}" '
-                       f'x2="{cx + r * math.cos(a):.1f}" y2="{cy + r * math.sin(a):.1f}" stroke="{GREEN if k % 5 == 0 else DIM}" stroke-width="{2 if k % 5 == 0 else 1.2}"/>')
-        red = math.radians(-210 + 240 * .8)
-        sx, sy = cx + r * math.cos(red), cy + r * math.sin(red)
-        ex, ey = cx + r * math.cos(math.radians(30)), cy + r * math.sin(math.radians(30))
-        band = f'<path d="M{sx:.1f} {sy:.1f} A{r} {r} 0 0 1 {ex:.1f} {ey:.1f}" fill="none" stroke="{GREEN}" stroke-opacity=".35" stroke-width="4"/>'
-        frac = min(value / top, 1) if top else 0
-        ang = -210 + 240 * frac
-        nx, ny = cx + (r - 16) * math.cos(math.radians(ang)), cy + (r - 16) * math.sin(math.radians(ang))
-        o = f'{cx:.1f}px {cy}px'
-        m.raw(f'<circle cx="{cx:.1f}" cy="{cy}" r="{r + 10}" fill="{FAINT}" fill-opacity=".35" stroke="{DIM}" stroke-opacity=".5"/>'
-              f'{"".join(arc)}{band}'
-              f'<text x="{cx - r + 4:.1f}" y="{cy + r - 4}" class="d" style="font-size:15px">0</text>'
-              f'<text x="{cx + r - 4 - len(str(top)) * 6:.1f}" y="{cy + r - 4}" class="d" style="font-size:15px">{top}</text>'
-              f'<g class="needle" style="--o:{o};--from:{-240 * frac:.1f}deg"><line x1="{cx:.1f}" y1="{cy}" x2="{nx:.1f}" y2="{ny:.1f}" stroke="{GREEN}" stroke-width="3" stroke-linecap="round"/></g>'
-              f'<circle cx="{cx:.1f}" cy="{cy}" r="7" fill="{GREEN}"/><circle cx="{cx:.1f}" cy="{cy}" r="3" fill="{SCREEN}"/>')
-        readout = f'{value:03d}'
-        m.inverse(cx - (len(readout) * m.cw + 16) / 2, cy + 52, readout)
-        m.text(cx - len(label) * m.cw / 2, cy + 118, label, cls='d')
-    return m.render(f'Activity diagnostics: current streak {current} days, longest streak {longest} days, '
-                    f'{active} active days in the last year.')
+def stats_section(stats, t):
+    out = [label(40, 'GITHUB', t)]
+    blocks = [('REPOSITORIES', stats['repos']), ('COMMITS', stats['commits']),
+              ('CONTRIBUTIONS / YR', stats['contributions']), ('STARS', stats['stars'])]
+    for i, (name, value) in enumerate(blocks):
+        x = 56 + i * 205
+        out.append(f'<g class="in" style="animation-delay:{.1 + i * .08}s"><text x="{x}" y="104" font-size="46" font-weight="800" letter-spacing="-1.5">{value:,}</text>'
+                   f'<text class="m mu" x="{x}" y="128" font-size="11" letter-spacing="1.4">{name}</text></g>')
+
+    total = sum(size for _, size in stats['languages']) or 1
+    top = stats['languages'][:5]
+    bx, bw, by = 56, W - 112, 160
+    out.append(f'<clipPath id="bar"><rect x="{bx}" y="{by}" width="{bw}" height="10" rx="5"/></clipPath><g clip-path="url(#bar)" class="in" style="animation-delay:.35s">')
+    cx = bx
+    tones = [1, .72, .5, .34, .22]
+    for i, (_, size) in enumerate(top):
+        seg = bw * size / total
+        out.append(f'<rect x="{cx:.1f}" y="{by}" width="{seg + .5:.1f}" height="10" fill="{t["red"]}" opacity="{tones[i]}"/>')
+        cx += seg
+    out.append(f'<rect x="{cx:.1f}" y="{by}" width="{bx + bw - cx:.1f}" height="10" fill="{t["empty"]}"/></g>')
+    lx = 56
+    for i, (name, size) in enumerate(top):
+        text = f'{name} {size / total * 100:.0f}%'
+        out.append(f'<g class="in" style="animation-delay:.4s"><circle cx="{lx + 5}" cy="200" r="5" fill="{t["red"]}" opacity="{tones[i]}"/>'
+                   f'<text class="mu" x="{lx + 16}" y="205" font-size="13">{escape(text)}</text></g>')
+        lx += 16 + len(text) * 7.4 + 22
+
+    cur, longest = streaks(stats['calendar'])
+    out.append(f'<text class="m mu" x="56" y="256" font-size="11" letter-spacing="1.4">ACTIVITY  ·  LAST 12 MONTHS  ·  STREAK {cur}d  ·  BEST {longest}d</text>')
+    cell, gap, ox, oy = 11, 3.2, 56, 270
+    shades = [(t['empty'], 1), (t['red'], .3), (t['red'], .55), (t['red'], 1)]
+    cells = []
+    for c, week in enumerate(stats['calendar'][-53:]):
+        for r, n in enumerate(week):
+            level = 0 if n == 0 else 1 if n <= 2 else 2 if n <= 5 else 3
+            fill, op = shades[level]
+            cells.append(f'<rect x="{ox + c * (cell + gap):.1f}" y="{oy + r * (cell + gap):.1f}" width="{cell}" height="{cell}" rx="2.5" fill="{fill}" opacity="{op}"/>')
+    out.append(f'<g class="in" style="animation-delay:.5s">{"".join(cells)}</g>')
+    return '\n'.join(out), 400
 
 
-def links():
-    """One monitor with all links, cut into vertical slices so each slice can carry its own <a> in the README."""
-    m = Monitor(200)
-    m.text(30, 44, '>OPEN NETWORK/LINKS.F', cls='d')
-    third = WIDTH / len(LINKS)
-    px = 5
-    for i, (slug, label) in enumerate(LINKS):
-        cx = third * i + third / 2 - BEZEL
-        icon = ICONS[slug]
-        m.typed(pixels(icon, cx - len(icon[0]) * px / 2, 72, px), 6)
-        s = f'[ {label} ]'
-        m.inverse(cx - (len(s) * m.cw + 16) / 2, 172, s)
-    m.cursor(30 + 22 * m.cw, 44)
-    full = m.render('Links')
-    slices = {}
-    for i, (slug, label) in enumerate(LINKS):
-        head = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{third:.0f}" height="{m.h}" '
-                f'viewBox="{third * i:.0f} 0 {third:.0f} {m.h}" role="img" aria-label="{label.title()}">')
-        slices[f'link-{slug}'] = re.sub(r'<svg [^>]+>', head, full, count=1)
-    return slices
+def page(stats, t, part='top'):
+    sections, y = [], 0
+    parts = {'top': (hero_section, stack_section),
+             'bottom': (journey_section, projects_section, lambda tt: stats_section(stats, tt))}[part]
+    for build in parts:
+        body, h = build(t)
+        sections.append(f'<g transform="translate(0 {y})">{body}</g>')
+        y += h + 10
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{y}" viewBox="0 0 {W} {y}" role="img" aria-label="Adil Efe, software developer: web, mobile and AI. Stack, featured work and GitHub activity.">
+{style(t)}
+{background(t, y, 11 if part == 'top' else 23)}
+{chr(10).join(sections)}
+</svg>
+"""
+
+
+def button(key, text, primary, t):
+    """Minimal link: icon + label + arrow, centred as one group. No capsule, no line."""
+    w, h = 270, 48
+    color = t['red'] if primary else t['text']
+    glyph = {'portfolio': 'globe', 'linkedin': 'linkedin', 'mail': 'gmail'}[key]
+    tw = len(text) * 9.4
+    x = (w - (22 + 10 + tw + 8 + 11)) / 2
+    body = (f'{icon(glyph, x, h / 2 - 11, 22, color)}'
+            f'<text x="{x + 32:.1f}" y="{h / 2 + 5.8}" font-size="17" font-weight="700" style="fill:{color}">{escape(text)}</text>'
+            f'{arrow(x + 32 + tw + 8, h / 2 - 6, color, 11)}')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{escape(text)}">'
+            f'<style>text {{ font-family: {FONT}; }}</style>{body}</svg>\n')
 
 
 def main():
@@ -545,12 +432,16 @@ def main():
         raise SystemExit('GITHUB_TOKEN is required')
     stats = fetch_stats(token)
 
-    panels = {'boot': boot(), 'personnel': personnel(), 'radar': radar(), 'status': status(stats),
-              'gauges': gauges(stats), **links()}
-    for old in OUT.glob('*.svg'):
-        old.unlink()
-    for name, svg in panels.items():
-        (OUT / f'{name}.svg').write_text(svg, encoding='utf-8')
+    for theme, t in THEMES.items():
+        folder = OUT / theme
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in folder.glob('*.svg'):
+            old.unlink()
+        files = {'page-top': page(stats, t, 'top'), 'page-bottom': page(stats, t, 'bottom')}
+        for key, name, _, primary in LINKS:
+            files[f'btn-{key}'] = button(key, name, primary, t)
+        for name, svg in files.items():
+            (folder / f'{name}.svg').write_text(svg, encoding='utf-8')
     print(json.dumps({k: v for k, v in stats.items() if k not in ('languages', 'calendar')}))
 
 
