@@ -55,7 +55,7 @@ PROJECTS = [
      'AI-powered financial decision and habit app. AI agents wrapped in a deterministic shell where code does the math.',
      ['React Native', 'Node.js', 'PostgreSQL'], 'https://github.com/jusiann/mind-wallet-mobile'),
     ('Resona',
-     'Focus and relaxation app: pick a mood on a 4-axis pad, get a layered audio session. Internship project at Peax.',
+     'Focus and relaxation app: pick a mood on a 4-axis pad, get a layered audio session.',
      ['Expo', 'TypeScript', 'Supabase', 'RevenueCat'], PORTFOLIO + 'projects'),
     ('EcoMatch',
      'TEKNOFEST 2026 team project matching industrial waste with raw-material needs via SBERT + pgvector. I built the backend.',
