@@ -282,7 +282,7 @@ def hero_section(t):
            f'<g class="in" style="animation-delay:.1s"><text x="54" y="170" font-size="76" font-weight="800" letter-spacing="-2.5">Adil <tspan style="fill:{t["red"]}">Efe</tspan></text></g>']
     for i, line in enumerate(TAGLINES):
         out.append(f'<g class="in" style="animation-delay:{.2 + i * .1}s"><text class="mu" x="56" y="{214 + i * 28}" font-size="18">{escape(line)}</text></g>')
-    out.append('<g class="in" style="animation-delay:.45s"><text class="m mu" x="56" y="292" font-size="13">Istanbul, Türkiye  ·  UTC+3</text></g>')
+    out.append('<g class="in" style="animation-delay:.45s"><text class="m mu" x="56" y="292" font-size="13">Istanbul, Türkiye</text></g>')
     return '\n'.join(out), 320
 
 
@@ -415,7 +415,7 @@ def page(stats, t, part='top'):
 def button(key, text, primary, t):
     """Minimal link: icon + label + arrow, centred as one group. No capsule, no line."""
     w, h = 270, 48
-    color = t['red'] if primary else t['text']
+    color = '#d93a3f'  # one crimson that reads on both light and dark pages
     glyph = {'portfolio': 'globe', 'linkedin': 'linkedin', 'mail': 'gmail'}[key]
     tw = len(text) * 9.4
     x = (w - (22 + 10 + tw + 8 + 11)) / 2
@@ -438,10 +438,10 @@ def main():
         for old in folder.glob('*.svg'):
             old.unlink()
         files = {'page-top': page(stats, t, 'top'), 'page-bottom': page(stats, t, 'bottom')}
-        for key, name, _, primary in LINKS:
-            files[f'btn-{key}'] = button(key, name, primary, t)
         for name, svg in files.items():
             (folder / f'{name}.svg').write_text(svg, encoding='utf-8')
+    for key, name, _, primary in LINKS:
+        (OUT / f'btn-{key}.svg').write_text(button(key, name, primary, THEMES['light']), encoding='utf-8')
     print(json.dumps({k: v for k, v in stats.items() if k not in ('languages', 'calendar')}))
 
 
